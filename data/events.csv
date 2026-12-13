@@ -1,0 +1,6 @@
+event,start,end,ports,use,note
+apmt_conflict_2016_17,2016-06-01,2017-12-31,SE_2SEGOT,model,"APM Terminals labour conflict; container terminal at roughly 80% capacity from mid-2016 (end date approximate)"
+apmt_lockout_2017,2017-05-19,2017-06-30,SE_2SEGOT,model,"Partial lockout at the APM container terminal"
+port_strike_2025,2025-05-01,2025-06-30,SE_2SEGOT,test,"May-June 2025 port strike; barely visible in quarterly TEU, so flagged and tested rather than assumed"
+covid_2020,2020-03-01,2020-12-31,all,model,"COVID-19 demand shock"
+supply_chain_2021_22,2021-01-01,2022-12-31,all,model,"Global container supply chain crunch"
