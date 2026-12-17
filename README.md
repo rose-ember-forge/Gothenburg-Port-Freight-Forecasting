@@ -3,7 +3,18 @@
 Forecasting quarterly freight volumes at the Port of Gothenburg, Scandinavia's largest port, using
 Eurostat maritime statistics from 1997 onwards, with Nordic and North Sea rival ports as context.
 
-**Status:** data pipeline and exploration done; forecasting baselines next.
+**Status:** data pipeline, exploration, baselines and a global LightGBM model with reconciliation and
+prediction intervals done. Next: models with economic drivers.
+
+**Baseline result:** for container volumes (TEU) no baseline model beats "same quarter last year" significantly. For total tonnes, ETS and SARIMA cut one-quarter-ahead error by about a third (Diebold-Mariano p < 0.001). See [reports/baselines_summary.md](reports/baselines_summary.md).
+
+**Global model result:** a LightGBM model trained on all 19 ports beats seasonal naive one quarter ahead at every
+port (median error ratio 0.70 for TEU), but for Gothenburg it doesn't beat ETS/SARIMA. A LightGBM + ETS ensemble gives
+the best one-quarter-ahead total tonnage forecast. Bottom-up reconciliation makes the cargo forecasts add up and
+improves the total; rolling conformal 80% intervals cover 76-93% of outcomes.
+See [reports/global_model_summary.md](reports/global_model_summary.md).
+
+![Forecast with 80% intervals](notebooks/figures/forecast_fan_teu_total.png)
 
 ![Gothenburg TEU vs Nordic ports](notebooks/figures/teu_vs_nordic_rivals.png)
 
@@ -20,10 +31,12 @@ reported by Eurostat.
 ## Project layout
 
 ```
-src/portfreight/   data.py (download + tidy panel), events.py, plots.py
+src/portfreight/   data.py (download + tidy panel), events.py, plots.py, backtest.py (baselines),
+                   global_model.py (LightGBM), reconcile.py, intervals.py, compare.py
 src/eurostat_check.py   coverage check of the raw tables
 tests/             data quality tests
-notebooks/         01_exploration.ipynb and figures/
+notebooks/         01_exploration.ipynb, 02_baselines.ipynb, 03_global_model.ipynb and figures/
+reports/           baselines_summary.md, global_model_summary.md
 data/              raw/ (downloaded, not committed), processed/panel.parquet, events.csv
 ```
 
@@ -35,4 +48,8 @@ python -m venv .venv
 pip install -r requirements.txt
 python src/portfreight/data.py  # downloads ~120 MB from Eurostat and builds the panel
 pytest
+cd src
+python -m portfreight.backtest       # ~5 min: baseline backtest
+python -m portfreight.global_model   # ~3 min: LightGBM backtest across all ports
+python -m portfreight.compare        # reconciliation, intervals, metrics, report
 ```

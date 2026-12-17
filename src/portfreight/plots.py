@@ -109,3 +109,81 @@ def conflict_zoom(panel):
 
 def all_charts(panel):
     return [f(panel) for f in (cargo_mix, seasonality, teu_vs_rivals, conflict_zoom)]
+
+
+MODEL_COLORS = {"seasonal_naive": "black", "naive": "#a6a6a6", "ets": "#e69f00", "sarima": "#4f9bd9",
+                "sarima_events": "#1f4e79", "sarima_events_strike": "#c0504d", "lgbm": "#2ca02c",
+                "lgbm_ets": "#9467bd", "lgbm_bu": "#17becf", "lgbm_mint": "#8c564b"}
+BASELINE_MODELS = ["seasonal_naive", "naive", "ets", "sarima", "sarima_events", "sarima_events_strike"]
+
+
+def mase_by_horizon(metrics, models=BASELINE_MODELS, name="baselines_mase_by_horizon",
+                    title="Gothenburg baseline forecasts: backtest error by horizon, origins 2010Q4 onwards"):
+    """MASE per horizon and model for TEU and total tonnes (lower is better; 1 = in-sample seasonal naive)."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), sharey=True)
+    for ax, s in zip(axes, ["teu", "total"]):
+        m = metrics[metrics["series"] == s]
+        for model in models:
+            g = m[m["model"] == model].sort_values("h")
+            if g.empty:
+                continue
+            ax.plot(g["h"], g["mase"], marker="o", color=MODEL_COLORS[model], label=model,
+                    lw=2.4 if model == "seasonal_naive" else 1.4)
+        ax.set(title={"teu": "Containers (TEU)", "total": "All cargo (tonnes)"}[s], xlabel="Horizon (quarters ahead)",
+               xticks=[1, 2, 3, 4])
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(axis="y", alpha=0.3)
+    axes[0].set_ylabel("MASE (lower is better)")
+    axes[1].legend(frameon=False, fontsize=9)
+    fig.suptitle(title)
+    fig.text(0.99, 0.01, "Rolling-origin backtest, expanding window", ha="right", fontsize=8, color="grey")
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.savefig(FIGURES / f"{name}.png", dpi=150)
+    return fig
+
+
+def h1_forecasts(forecasts, models=("seasonal_naive", "sarima_events")):
+    """One-quarter-ahead backtest forecasts vs actual Gothenburg TEU."""
+    f = forecasts.query("series == 'teu' and h == 1")
+    fig, ax = plt.subplots(figsize=(11, 4.5))
+    actual = f.drop_duplicates("target").set_index("target")["actual"].sort_index()
+    x = actual.index.to_timestamp() + pd.Timedelta(days=45)
+    ax.plot(x, actual / 1000, color="black", lw=2.4, label="Actual")
+    for model in models:
+        g = f[f["model"] == model].set_index("target")["forecast"].sort_index()
+        ax.plot(g.index.to_timestamp() + pd.Timedelta(days=45), g / 1000, lw=1.3, ls="--",
+                color="#8c8c8c" if model == "seasonal_naive" else MODEL_COLORS[model],
+                label=f"{model} (1 quarter ahead)")
+    ax.set(title="Gothenburg TEU: one-quarter-ahead backtest forecasts vs actual", ylabel="Thousand TEU")
+    ax.legend(frameon=False, loc="lower left")
+    return _finish(fig, ax, "baselines_h1_teu")
+
+
+def fan_chart(forecasts, model="lgbm_ets", history_from="2019Q1"):
+    """Next four quarters from the latest origin, with 80% conformal intervals, for TEU and total."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
+    for ax, s, unit, div in zip(axes, ["teu", "total"], ["Thousand TEU", "Million tonnes"], [1000, 1000]):
+        f = forecasts[(forecasts["series"] == s) & (forecasts["model"] == model)]
+        origin = f["origin"].max()
+        fut = f[f["origin"] == origin].sort_values("target")
+        hist = (f.drop_duplicates("target").dropna(subset=["actual"]).set_index("target")["actual"]
+                 .sort_index().loc[pd.Period(history_from):])
+        mid = lambda idx: idx.to_timestamp() + pd.Timedelta(days=45)
+        ax.plot(mid(hist.index), hist / div, color="black", lw=2, label="Actual")
+        x = mid(pd.PeriodIndex(fut["target"]))
+        # join the forecast line to the last actual so the fan starts from known data
+        xj = [mid(pd.PeriodIndex([origin]))[0], *x]
+        last = hist.get(origin, float("nan")) / div
+        ax.plot(xj, [last, *(fut["forecast"] / div)], color=MODEL_COLORS[model], lw=2, marker="o",
+                label=f"Forecast ({model})")
+        ax.fill_between(xj, [last, *(fut["lower"] / div)], [last, *(fut["upper"] / div)],
+                        color=MODEL_COLORS[model], alpha=0.2, label="80% interval")
+        ax.set(title={"teu": "Containers (TEU)", "total": "All cargo (tonnes)"}[s] + f": forecast from {origin}",
+               ylabel=unit)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(axis="y", alpha=0.3)
+    axes[0].legend(frameon=False, loc="lower left")
+    fig.text(0.99, 0.01, "Intervals: rolling conformal on backtest errors", ha="right", fontsize=8, color="grey")
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.savefig(FIGURES / "forecast_fan_teu_total.png", dpi=150)
+    return fig
